@@ -28,9 +28,27 @@ const UP=[
  {n:'💨 Быстрое жало',d:'Жала летят на 20% быстрее',f:p=>p.spd*=1.2}
 ];
 
+// Эволюции: каждые 5 уровней
+const EVO=[
+ {n:'Пчела-воин',d:'Два боковых жала',body:'#ffb000',stripe:'#5a1e00',aura:'255,140,0'},
+ {n:'Бронированная пчела',d:'Щит: гасит один удар, восстанавливается за 15 с',body:'#8fd8ff',stripe:'#123a5c',aura:'80,190,255'},
+ {n:'Хозяйка роя',d:'Две пчёлки-помощницы стреляют вместе с тобой',body:'#d59bff',stripe:'#35105c',aura:'190,100,255'},
+ {n:'Пчелиная королева',d:'Жала пронзают на 2 осы больше',body:'#fff0a0',stripe:'#a0141e',aura:'255,230,90'}
+];
+const evoName=n=>n<=EVO.length?EVO[n-1].n:EVO[EVO.length-1].n+' +'+(n-EVO.length);
+function evolve(){
+ const p=S.p;p.evo++;p.dmg++;p.hp=p.max;
+ if(p.evo===2){p.shield=true;p.shieldCd=0}
+ if(p.evo===4)p.pierce+=2;
+ for(let i=0;i<40;i++)spark(p.x,p.y,'rgb('+EVO[Math.min(p.evo,EVO.length)-1].aura+')');
+ const d=p.evo<=EVO.length?EVO[p.evo-1].d:'Королева становится сильнее';
+ show(`<h2>✨ Эволюция!</h2><p><b>${evoName(p.evo)}</b><br>${d}<br>Урон +1, здоровье восстановлено</p><button onclick="choose()">Дальше</button>`);
+}
+const helpers=p=>p.evo>=3?[{x:p.x-34,y:p.y+14},{x:p.x+34,y:p.y+14}]:[];
+
 function newGame(){
  S={run:false,pause:false,t:0,wave:1,spawn:1,kills:0,score:0,b:[],e:[],f:[],
-  p:{x:W/2,y:H*.8,tx:W/2,ty:H*.8,hp:3,max:3,xp:0,next:6,lvl:1,dmg:1,rate:2,multi:1,pierce:0,spd:560,cd:0,inv:0}};
+  p:{x:W/2,y:H*.8,tx:W/2,ty:H*.8,hp:3,max:3,xp:0,next:6,lvl:1,dmg:1,rate:2,multi:1,pierce:0,spd:560,cd:0,inv:0,evo:0,shield:false,shieldCd:0}};
 }
 function show(h){ui.innerHTML='<div class="card">'+h+'</div>';ui.style.display='flex'}
 function hide(){ui.style.display='none'}
@@ -43,13 +61,19 @@ function over(){
 }
 function levelUp(){
  const p=S.p;p.lvl++;p.xp-=p.next;p.next=Math.round(p.next*1.45+2);S.pause=true;
+ if(p.lvl%5===0)evolve();else choose();
+}
+function choose(){
+ const p=S.p;
  const opts=UP.filter(u=>!u.ok||u.ok(p)).sort(()=>Math.random()-.5).slice(0,3);
  show('<h2>Уровень '+p.lvl+'!</h2><p>Выбери улучшение:</p>'+opts.map(u=>`<button onclick="pick(${UP.indexOf(u)})"><b>${u.n}</b><br><small>${u.d}</small></button>`).join(''));
 }
 function pick(i){UP[i].f(S.p);S.pause=false;hide();if(S.p.xp>=S.p.next)levelUp()}
 
 function spark(x,y,c){const a=Math.random()*6.3,s=40+Math.random()*120;S.f.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,l:.4,c})}
-function hurt(){const p=S.p;if(p.inv>0)return;p.hp--;p.inv=1;for(let i=0;i<10;i++)spark(p.x,p.y,'#ff4d3a');if(p.hp<=0)over()}
+function hurt(){const p=S.p;if(!S.run||p.inv>0)return;
+ if(p.shield){p.shield=false;p.shieldCd=15;p.inv=1;for(let i=0;i<14;i++)spark(p.x,p.y,'#8fd8ff');return}
+ p.hp--;p.inv=1;for(let i=0;i<10;i++)spark(p.x,p.y,'#ff4d3a');if(p.hp<=0)over()}
 function spawnWasp(){
  const w=S.wave,big=w>=3&&Math.random()<.12,r=big?26:15,hp=Math.round((1+w*.5)*(big?4:1));
  S.e.push({x0:r+Math.random()*(W-2*r),x:0,y:-r,r,hp,max:hp,vy:(big?45:70)+w*7,ph:Math.random()*6,amp:15+Math.random()*30,fr:1.5+Math.random()*1.5,val:big?5:1});
@@ -59,8 +83,13 @@ function update(dt){
  const p=S.p;S.t+=dt;S.wave=1+Math.floor(S.t/20);p.inv=Math.max(0,p.inv-dt);
  p.tx=Math.max(20,Math.min(W-20,p.tx));p.ty=Math.max(H*.3,Math.min(H-40,p.ty));
  const k=Math.min(1,dt*14);p.x+=(p.tx-p.x)*k;p.y+=(p.ty-p.y)*k;
+ if(p.evo>=2&&!p.shield){p.shieldCd-=dt;if(p.shieldCd<=0)p.shield=true}
  p.cd-=dt;
- if(p.cd<=0){p.cd=1/p.rate;for(let i=0;i<p.multi;i++){const a=(i-(p.multi-1)/2)*.16;S.b.push({x:p.x,y:p.y-16,vx:Math.sin(a)*p.spd,vy:-Math.cos(a)*p.spd,dmg:p.dmg,pi:p.pierce,hit:[]})}}
+ if(p.cd<=0){p.cd=1/p.rate;for(let i=0;i<p.multi;i++){const a=(i-(p.multi-1)/2)*.16;S.b.push({x:p.x,y:p.y-16,vx:Math.sin(a)*p.spd,vy:-Math.cos(a)*p.spd,dmg:p.dmg,pi:p.pierce,hit:[]})}
+  const shot=(x,y,a)=>S.b.push({x,y,vx:Math.sin(a)*p.spd,vy:-Math.cos(a)*p.spd,dmg:p.dmg,pi:p.pierce,hit:[]});
+  if(p.evo>=1){shot(p.x-12,p.y,-.5);shot(p.x+12,p.y,.5)}
+  for(const h of helpers(p))shot(h.x,h.y-8,0);
+ }
  S.spawn-=dt;
  if(S.spawn<=0){S.spawn=Math.max(.35,2.8-S.wave*.2)*(.7+Math.random()*.6);spawnWasp()}
  for(const e of S.e){e.y+=e.vy*dt;e.x=Math.max(e.r,Math.min(W-e.r,e.x0+Math.sin(S.t*e.fr+e.ph)*e.amp))}
@@ -73,7 +102,7 @@ function update(dt){
  }
  for(const e of S.e){
   if(e.done)continue;
-  if(e.hp<=0){e.done=true;S.kills++;S.score+=e.val*10;p.xp+=e.val;for(let i=0;i<8;i++)spark(e.x,e.y,'#ff9a3c');if(p.xp>=p.next&&!S.pause)levelUp()}
+  if(e.hp<=0){e.done=true;S.kills++;S.score+=e.val*10;p.xp+=e.val;for(let i=0;i<8;i++)spark(e.x,e.y,'#ff9a3c');if(p.xp>=p.next&&!S.pause&&S.run)levelUp()}
   else if(e.y>H+e.r||Math.hypot(e.x-p.x,e.y-p.y)<e.r+14){e.done=true;hurt()}
  }
  S.e=S.e.filter(e=>!e.done);
@@ -82,15 +111,15 @@ function update(dt){
  S.f=S.f.filter(f=>f.l>0);
 }
 
-function bug(x,y,r,wasp,t){
+function bug(x,y,r,wasp,t,skin){
  ctx.save();ctx.translate(x,y);if(wasp)ctx.rotate(Math.PI);
  const w=Math.sin(t*45)*.3;
  ctx.fillStyle='rgba(210,235,255,.6)';
  ctx.beginPath();ctx.ellipse(-r*.8,-r*.2,r*.8,r*.35,-.7+w,0,6.3);ctx.fill();
  ctx.beginPath();ctx.ellipse(r*.8,-r*.2,r*.8,r*.35,.7-w,0,6.3);ctx.fill();
  ctx.save();ctx.beginPath();ctx.ellipse(0,0,r*.72,r,0,0,6.3);ctx.clip();
- ctx.fillStyle=wasp?'#e07b12':'#ffd02a';ctx.fillRect(-r,-r,2*r,2*r);
- ctx.fillStyle=wasp?'#1d1209':'#3b2a06';
+ ctx.fillStyle=wasp?'#e07b12':skin?skin.body:'#ffd02a';ctx.fillRect(-r,-r,2*r,2*r);
+ ctx.fillStyle=wasp?'#1d1209':skin?skin.stripe:'#3b2a06';
  for(let i=0;i<3;i++)ctx.fillRect(-r,-r*.1+i*r*.5,2*r,r*.26);
  ctx.restore();
  for(const s of[-1,1]){
@@ -99,6 +128,25 @@ function bug(x,y,r,wasp,t){
  }
  ctx.fillStyle='#222';ctx.beginPath();ctx.moveTo(-r*.12,r*.95);ctx.lineTo(r*.12,r*.95);ctx.lineTo(0,r*1.35);ctx.fill();
  ctx.restore();
+}
+
+function drawBee(p){
+ const skin=p.evo?EVO[Math.min(p.evo,EVO.length)-1]:null,r=16+Math.min(p.evo,4)*2;
+ if(skin){
+  const R=r*2.1+Math.sin(S.t*4)*3,a=ctx.createRadialGradient(p.x,p.y,r*.5,p.x,p.y,R);
+  a.addColorStop(0,'rgba('+skin.aura+',.45)');a.addColorStop(1,'rgba('+skin.aura+',0)');
+  ctx.fillStyle=a;ctx.beginPath();ctx.arc(p.x,p.y,R,0,6.3);ctx.fill();
+ }
+ for(const h of helpers(p))bug(h.x,h.y,9,false,S.t+h.x);
+ if(!(p.inv>0&&Math.floor(S.t*20)%2)){
+  bug(p.x,p.y,r,false,S.t,skin);
+  if(p.evo>=4){
+   const y=p.y-r-3;ctx.fillStyle='#ffd700';ctx.beginPath();ctx.moveTo(p.x-10,y);
+   for(const [dx,dy] of[[-12,-13],[-5,-6],[0,-16],[5,-6],[12,-13],[10,0]])ctx.lineTo(p.x+dx,y+dy);
+   ctx.fill();
+  }
+ }
+ if(p.shield){ctx.strokeStyle='rgba(143,216,255,.9)';ctx.lineWidth=2;ctx.beginPath();ctx.arc(p.x,p.y,r*1.6,0,6.3);ctx.stroke()}
 }
 
 function draw(){
@@ -113,12 +161,13 @@ function draw(){
  }
  for(const f of S.f){ctx.globalAlpha=f.l/.4;ctx.fillStyle=f.c;ctx.fillRect(f.x-1.5,f.y-1.5,3,3)}
  ctx.globalAlpha=1;
- if(!(p.inv>0&&Math.floor(S.t*20)%2))bug(p.x,p.y,16,false,S.t);
+ drawBee(p);
  ctx.fillStyle='#ffcf24';ctx.fillRect(0,0,W*Math.min(1,p.xp/p.next),6);
  ctx.font='20px system-ui';ctx.textAlign='left';ctx.fillStyle='#fff';
  ctx.fillText('❤️'.repeat(Math.max(0,p.hp))+'🖤'.repeat(p.max-Math.max(0,p.hp)),12,34);
  ctx.font='15px system-ui';ctx.textAlign='right';
  ctx.fillText('Ур. '+p.lvl+' · Волна '+S.wave+' · '+S.score,W-12,32);
+ if(p.evo)ctx.fillText(evoName(p.evo),W-12,52);
 }
 
 function loop(ts){
